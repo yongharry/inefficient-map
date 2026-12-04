@@ -29,10 +29,7 @@ def show_route(title: str, route: Route, baseline: Route, scenery):
             st.markdown("\n".join(f"{index}. {station}" for index, station in enumerate(route.stations, 1)))
 
 
-def main():
-    st.set_page_config(page_title="비효율 지도", page_icon="🚇", layout="wide")
-    st.title("비효율 지도")
-    st.markdown("조금 늦어도, 창밖이 좋은 길로.")
+def show_subway():
     st.caption("서울 지하철 2호선 본선 · 내선과 외선 비교")
 
     try:
@@ -47,7 +44,7 @@ def main():
     start = departure.selectbox("출발역", stations, index=stations.index("강남"), key="departure")
     end = arrival.selectbox("도착역", stations, index=stations.index("이대"), key="arrival")
     extra_minutes = allowance.number_input(
-        "허용 추가 이동시간(분)", min_value=0, value=5, step=1, key="allowance"
+        "허용 추가 이동시간(분)", min_value=0, value=1, step=1, key="allowance"
     )
     if start == end:
         st.warning("출발역과 도착역을 서로 다르게 선택해 주세요.")
@@ -77,6 +74,19 @@ def main():
                 st.info(f"추가 {extra_minutes}분 이내에 풍경 점수가 더 높은 대체 경로가 없습니다.")
         else:
             show_route("풍경 우선 경로", alternative, shortest, scenery)
+
+
+def main():
+    st.set_page_config(page_title="비효율 지도", page_icon="🚇", layout="wide")
+    st.title("비효율 지도")
+    st.markdown("조금 늦어도, 창밖이 좋은 길로.")
+    mode = st.radio("이동 모드", ("🚇 지하철", "🚶 보행"), horizontal=True, key="travel_mode")
+    if mode == "🚇 지하철":
+        show_subway()
+    else:
+        from walking.web import show_walking
+
+        show_walking()
 
 
 if __name__ == "__main__":
