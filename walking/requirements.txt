@@ -1,0 +1,4 @@
+osmnx[pbf]>=2.2,<3
+networkx>=3.5,<4
+folium>=0.20,<1
+shapely>=2.1,<3
