@@ -18,6 +18,8 @@ def show_route(title: str, route: Route, baseline: Route, scenery):
         score.metric("임시 풍경 점수", f"{route.score}점")
 
         st.markdown("**풍경 구간**")
+        crossings = sum(scenery[edge_key(a, b)]["han_river_crossing"] for a, b, *_ in route.highlights)
+        st.caption(f"지상 {len(route.highlights)}구간 · 🌉 한강 횡단 {crossings}회")
         if not route.highlights:
             st.write("확인된 풍경 구간이 없습니다.")
         for start, end, points, description in route.highlights:
@@ -80,9 +82,17 @@ def main():
     st.set_page_config(page_title="비효율 지도", page_icon="🚇", layout="wide")
     st.title("비효율 지도")
     st.markdown("조금 늦어도, 창밖이 좋은 길로.")
-    mode = st.radio("이동 모드", ("🚇 지하철", "🚶 보행"), horizontal=True, key="travel_mode")
+    mode = st.radio("이동 모드", ("🚇 지하철", "🚶 보행", "🚇+🚶 복합 이동"), horizontal=True, key="travel_mode")
     if mode == "🚇 지하철":
         show_subway()
+    elif mode == "🚇+🚶 복합 이동":
+        try:
+            from multimodal import show
+        except ImportError:
+            from walking.web import show_preparation
+            show_preparation()
+            return
+        show()
     else:
         from walking.web import show_walking
 

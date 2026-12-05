@@ -44,10 +44,11 @@ class Comparison:
     seconds: float
 
 
-def easy_walking_view(graph):
+def easy_walking_view(graph, avoid_steps=True, avoid_difficult=True):
     def allowed(u, v, key):
         tags = graph[u][v][key]
-        return tags.get("highway") != "steps" and tags.get("sac_scale") in EASY_TRAIL_TAGS
+        return ((not avoid_steps or tags.get("highway") != "steps")
+                and (not avoid_difficult or tags.get("sac_scale") in EASY_TRAIL_TAGS))
 
     view = nx.subgraph_view(graph, filter_edge=allowed)
     # Snap only to nodes that still have at least one allowed incident edge.
@@ -102,12 +103,13 @@ def candidate_paths(graph, annotations, start, end, max_m):
             yield tuple(path)
 
 
-def compare_walks(graph, annotations, start, end, extra_minutes, *, easy=False):
+def compare_walks(graph, annotations, start, end, extra_minutes, *, easy=False,
+                  avoid_steps=False, avoid_difficult=False):
     if not isfinite(extra_minutes) or extra_minutes < 0:
         raise ValueError("허용 추가시간은 0 이상의 유한한 분 단위 숫자여야 합니다.")
     started = perf_counter()
-    if easy:
-        graph = easy_walking_view(graph)
+    if easy or avoid_steps or avoid_difficult:
+        graph = easy_walking_view(graph, easy or avoid_steps, easy or avoid_difficult)
     baseline = shortest_walk(graph, start, end)
     shortest = profile(baseline.nodes, graph, annotations)
     max_m = shortest.distance_m + extra_minutes * METERS_PER_MINUTE
@@ -131,7 +133,7 @@ def summary(route):
     return f"{route.distance_m:,.0f} m · {route.minutes:.2f}분 · {route.score:.2f}/100점"
 
 
-def comparison_map(result, title):
+def comparison_map(result, title, *, layer_control=True):
     shortest, other = result.shortest, result.alternative
     view = folium.Map(location=shortest.coordinates[0], zoom_start=15, tiles="OpenStreetMap")
     bounds = list(shortest.coordinates)
@@ -147,7 +149,8 @@ def comparison_map(result, title):
         view.fit_bounds(bounds, padding=(45, 55), max_zoom=17)
     for label, point in zip(("출발", "도착"), (shortest.coordinates[0], shortest.coordinates[-1])):
         folium.Marker(point, tooltip=label).add_to(view)
-    folium.LayerControl().add_to(view)
+    if layer_control:
+        folium.LayerControl().add_to(view)
     scenic = (f"{summary(other)} · +{other.minutes - shortest.minutes:.2f}분"
               if other else "허용시간 안에서 점수가 더 높은 대체 경로를 찾지 못했습니다.")
     view.get_root().html.add_child(folium.Element(

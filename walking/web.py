@@ -3,10 +3,72 @@
 from pathlib import Path
 
 import streamlit as st
+import json
 
 
 LOCAL = Path(__file__).resolve().parent / "local"
 PLACES = ("공릉역 (노원구)", "돌곶이역 (성북구)", "서울과학기술대학교 (노원구)")
+
+
+@st.cache_resource(max_entries=1)
+def scenery_layers(path, revision):
+    from walking.map_layers import read_features
+    return read_features(path)
+
+
+@st.cache_resource(max_entries=1)
+def district_boundary(path, revision):
+    from shapely import union_all
+    from shapely.geometry import shape
+    return union_all([shape(f["geometry"]) for f in json.loads(path.read_text(encoding="utf-8"))["features"]])
+
+
+def pick_points(graph):
+    import folium
+    from streamlit_folium import st_folium
+    from walking.map_layers import inside
+    from walking.route import snap
+    path = LOCAL / "districts.geojson"
+    if not path.exists():
+        show_preparation()
+        return
+    boundary = district_boundary(path, path.stat().st_mtime_ns)
+    selected = st.session_state.setdefault("chosen_points", [])
+    version = st.session_state.setdefault("picker_version", 0)
+    left, right = st.columns(2)
+    undo = left.button("마지막 지점 다시 선택", disabled=not selected)
+    clear = right.button("선택 초기화", disabled=not selected)
+    if undo or clear:
+        if undo:
+            selected.pop()
+        else:
+            selected.clear()
+        st.session_state["picker_version"] += 1
+        st.rerun()
+    st.caption(("지도에서 출발지를 클릭하세요.", "지도에서 도착지를 클릭하세요.", "두 지점을 선택했습니다.")[len(selected)])
+    view = folium.Map(location=selected[-1] if selected else (37.633,127.045), zoom_start=13)
+    folium.GeoJson(boundary.__geo_interface__, interactive=False, style_function=lambda _: {
+        "color":"#238455","weight":2,"fillOpacity":0.04}).add_to(view)
+    for label, point in zip(("출발", "도착"), selected):
+        folium.Marker(point, tooltip=label).add_to(view)
+    click = st_folium(view, height=350, use_container_width=True, key=f"walking_picker_{version}",
+                      returned_objects=["last_clicked"]).get("last_clicked")
+    if click and len(selected) < 2:
+        point = (click["lat"], click["lng"])
+        try:
+            if not inside(point, boundary):
+                raise ValueError("지원하는 5개 구 안의 지점을 선택해 주세요.")
+            snap(graph, point)
+            if point in selected:
+                raise ValueError("서로 다른 지점을 선택해 주세요.")
+        except ValueError as exc:
+            st.warning(str(exc))
+        else:
+            selected.append(point)
+            st.session_state["picker_version"] += 1
+            st.rerun()
+    if len(selected) == 2:
+        return tuple(selected)
 
 
 @st.cache_resource(max_entries=1, show_spinner=False)
@@ -47,7 +109,9 @@ def show_route(title, route, baseline):
         score.metric("경관 대리 점수", f"{route.score:.2f} / 100")
         st.markdown("**경관 지물 주변을 걷는 거리**")
         park, green, water = route.nearby_m
-        st.write(f"공원 {park:,.0f}m · 녹지 {green:,.0f}m · 하천·수역 {water:,.0f}m")
+        for label, meters in zip(("공원", "녹지", "하천·수역"), (park, green, water)):
+            fraction = meters / route.distance_m if route.distance_m else 0
+            st.write(f"{label} {meters:,.0f}m ({fraction:.1%})")
 
 
 def show_walking():
@@ -64,24 +128,34 @@ def show_walking():
         return
 
     points = dict(zip(PLACES, (GONGNEUNG, DOLGOJI, SEOULTECH)))
+    manual = st.radio("위치 지정", ("대표 지점", "지도 클릭"), horizontal=True) == "지도 클릭"
+    if manual:
+        chosen = pick_points(graph)
+        if not chosen:
+            return
+        points = {f"{label} {lat:.6f}, {lon:.6f}": (lat, lon) for label, (lat, lon) in zip(("출발", "도착"), chosen)}
     with st.form("walking_search"):
         departure, arrival, allowance = st.columns(3)
-        start = departure.selectbox("출발지", PLACES, key="walk_departure")
-        end = arrival.selectbox("도착지", PLACES, index=1, key="walk_arrival")
+        names = list(points)
+        start = departure.selectbox("출발지", names, key="walk_departure", disabled=manual)
+        end = arrival.selectbox("도착지", names, index=1, key="walk_arrival", disabled=manual)
         extra_minutes = allowance.number_input(
             "허용 추가 이동시간(분)", min_value=0, value=5, step=1, key="walk_allowance"
         )
+        condition = st.selectbox("보행 조건", ("기본 보행", "계단 회피", "어려운 등산로 회피", "일반 보행로 우선 (계단·어려운 등산로 제외)"))
         st.form_submit_button("경로 비교", type="primary")
     if start == end:
         st.warning("출발지와 도착지를 서로 다르게 선택해 주세요.")
         return
 
-    request = (revisions, start, end, extra_minutes)
+    request = (revisions, points[start], points[end], extra_minutes, condition)
     saved = st.session_state.get("walking_comparison")
     if saved is None or saved[0] != request:
         try:
             with st.spinner("도보 경로를 비교하는 중입니다."):
-                result = compare_walks(graph, annotations, points[start], points[end], extra_minutes)
+                result = compare_walks(graph, annotations, points[start], points[end], extra_minutes,
+                                       easy=condition.startswith("일반"), avoid_steps=condition=="계단 회피",
+                                       avoid_difficult=condition=="어려운 등산로 회피")
         except ValueError as error:
             st.error(str(error))
             return
@@ -105,7 +179,17 @@ def show_walking():
 
     st.subheader("보행 경로 지도")
     st.caption("파란색 · 최단경로　|　초록색 · 풍경 우선 경로" if alternative else "파란색 · 최단경로")
-    map_html = comparison_map(result, f"{start} → {end}").get_root().render()
+    import folium
+    view = comparison_map(result, f"{start} → {end}", layer_control=False)
+    feature_path = LOCAL / "scenery_features.geojson"
+    if feature_path.exists() and annotations:
+        from walking.map_layers import add_layers
+        add_layers(view, result, annotations, scenery_layers(feature_path, feature_path.stat().st_mtime_ns))
+    if alternative:
+        st.write(f"추가 {alternative.minutes-shortest.minutes:.2f}분에 경관 점수가 "
+                 f"{alternative.score-shortest.score:.2f}점 높아집니다.")
+    folium.LayerControl().add_to(view)
+    map_html = view.get_root().render()
     st.iframe(map_html, height=520)
     with st.expander("보행시간과 경관 점수의 기준"):
         st.write(LIMITS)
