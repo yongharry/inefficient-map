@@ -18,7 +18,7 @@ class Route:
     highlights: tuple[tuple[str, str, int, str], ...]
 
 
-def recommend_routes(graph, scenery, start, end, extra_minutes):
+def recommend_routes(graph, scenery, start, end, extra_minutes, *, bonus=None):
     """최단경로와, 시간 한도 내에서 점수가 더 높은 대체 경로를 반환합니다."""
     if type(extra_minutes) is not int or extra_minutes < 0:
         raise ValueError("허용 추가 이동시간은 0 이상의 정수 분을 입력해 주세요.")
@@ -46,6 +46,8 @@ def recommend_routes(graph, scenery, start, end, extra_minutes):
             distance_km += edge_km
 
         points, _, _, _, highlights = score_path(stations, scenery)
+        if bonus is not None:
+            points += bonus(stations)
         routes.append(Route(tuple(stations), seconds, round(distance_km, 2),
                             points, tuple(highlights)))
 

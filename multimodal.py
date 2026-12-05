@@ -14,7 +14,21 @@ SEGMENTS = [
     ("7:공릉", "7:태릉입구", 60, 800), ("7:태릉입구", "7:먹골", 70, 900),
     ("7:먹골", "7:중화", 80, 900), ("7:중화", "7:상봉", 110, 1000),
 ]
+# Each input row describes the link from the preceding station on its own line.
+import csv
+from pathlib import Path
+with (Path(__file__).parent / "data/rail_pilot.csv").open(encoding="utf-8") as source:
+    previous = {}
+    for row in csv.DictReader(source):
+        line = row["line"]
+        station = line + ":" + row["station"]
+        if line in previous:
+            SEGMENTS.append((previous[line], station, int(row["seconds_from_previous"]), int(row["meters_from_previous"])))
+        previous[line] = station
+
 ENTRANCES = {
+    "4:상계": (3401474873,(37.6609499,127.0735358)),
+    "4:쌍문": (3401474881,(37.6479597,127.0344861)),
     "7:공릉": (3401383828, (37.6258208, 127.0730807)),
     "7:먹골": (3401382920, (37.6115365, 127.0778837)),
     "6:돌곶이": (3401296550, (37.6107657, 127.0565044)),
@@ -25,6 +39,7 @@ PLACES = {
     "먹골역 주변": ((37.6114417, 127.0776518), "7:먹골"),
     "돌곶이역 주변": (DOLGOJI, "6:돌곶이"), "상봉역 주변": ((37.5960832, 127.0855918), "7:상봉"),
 }
+PLACES.update({"상계역 주변": ((37.6607649,127.073439),"4:상계"), "쌍문역 주변": ((37.6484028,127.0345788),"4:쌍문")})
 
 
 @dataclass
@@ -48,9 +63,10 @@ class Journey:
 def rail_trip(start, end):
     rail = nx.Graph()
     for a, b, seconds, meters in SEGMENTS:
-        rail.add_edge(a, b, seconds=seconds, meters=meters)
-    rail.add_edge("7:태릉입구", "6:태릉입구", seconds=0, meters=0)
-    path = nx.shortest_path(rail, start, end)
+        rail.add_edge(a, b, seconds=seconds, meters=meters, cost=seconds)
+    for a,b in (("7:태릉입구","6:태릉입구"), ("4:노원","7:노원"), ("4:동대문","1:동대문")):
+        rail.add_edge(a,b,seconds=0,meters=0,cost=420)
+    path = nx.shortest_path(rail, start, end, weight="cost")
     legs = [rail[a][b] for a, b in zip(path, path[1:])]
     transfers = sum(a[0] != b[0] for a, b in zip(path, path[1:]))
     return tuple(path), sum(e["seconds"] for e in legs)/60, sum(e["meters"] for e in legs), 3*(1+transfers), 4*transfers
@@ -87,7 +103,7 @@ def show():
     import folium
     import streamlit as st
     from walking.web import load_network, show_preparation
-    st.caption("동북부 시범 구간 · 7호선 공릉~상봉 / 6호선 돌곶이~태릉입구")
+    st.caption("동북부 시범 구간 · 4호선 상계·쌍문 접근 / 7호선 노원~상봉 / 6호선 돌곶이~태릉입구")
     try:
         (graph, annotations), _ = load_network()
     except (OSError, ValueError, ImportError):
@@ -120,3 +136,19 @@ def show():
     view.fit_bounds(coords, max_zoom=17)
     st.caption("지도에는 OSM 도보 구간을 표시합니다. 승차 대기 3분/회, 환승 이동 4분을 가정하며 역내 출입시간은 미포함입니다. 관측된 보행 경관 점수를 전체 이동시간으로 가중 평균합니다.")
     st.iframe(view.get_root().render(), height=410)
+
+
+def show_rail():
+    import streamlit as st
+    st.caption("일반열차 · 1호선 서울역~청량리 / 4호선 상계~동대문 / 7호선 노원~상봉 / 6호선 돌곶이~태릉입구")
+    stations = sorted({station for a,b,_,_ in SEGMENTS for station in (a,b)})
+    a = st.selectbox("출발역",stations,index=stations.index("4:상계"))
+    b = st.selectbox("도착역",stations,index=stations.index("1:청량리"))
+    if a == b:
+        st.info("서로 다른 역을 선택하세요.")
+        return
+    path, minutes, meters, wait, transfer = rail_trip(a,b)
+    st.write(" → ".join(path))
+    st.metric("예상 총시간",f"{minutes+wait+transfer:.2f}분")
+    st.write(f"표준 운행 {minutes:.2f}분 · {meters/1000:.1f}km · 대기 가정 {wait}분 · 환승 이동 가정 {transfer}분")
+    st.caption("연결 구간의 표준시간만 적용합니다. 급행·경원선 북부·시간대별 배차와 이 구간의 경관 점수는 미지원입니다.")

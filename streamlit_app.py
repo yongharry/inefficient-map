@@ -41,6 +41,24 @@ def show_subway():
         st.error("노선 데이터를 읽지 못했습니다. data 폴더의 운행시간·풍경 CSV를 확인해 주세요.")
         return
 
+    service = st.radio("노선 범위", ("2호선 순환선", "1·4·6·7호선 시범 구간"), horizontal=True)
+    if service.startswith("1"):
+        from multimodal import show_rail
+        show_rail()
+        return
+    preference = st.radio("경관 선호", ("기본", "노을", "야경"), horizontal=True)
+    bonus = None
+    if preference != "기본":
+        from datetime import datetime, time
+        from rail_light import SEOUL, OBSERVER, sunset, exposure
+        day = st.date_input("서울 출발 날짜", datetime.now(SEOUL).date())
+        clock = st.time_input("열차 출발 시각", time(17 if preference == "노을" else 20))
+        departure_time = datetime.combine(day, clock, SEOUL)
+        st.caption(f"서울 일몰 {sunset(OBSERVER, day, SEOUL):%H:%M} · 구간 중간 통과 기준 · 날씨·조망 방향·조명 미확인")
+        def events(stations):
+            return exposure(graph, scenery, stations, departure_time, preference)
+        def bonus(stations):
+            return sum(item[3] for item in events(stations))
     stations = list(graph)
     departure, arrival, allowance = st.columns(3)
     start = departure.selectbox("출발역", stations, index=stations.index("강남"), key="departure")
@@ -53,7 +71,7 @@ def show_subway():
         return
 
     try:
-        shortest, alternative = recommend_routes(graph, scenery, start, end, extra_minutes)
+        shortest, alternative = recommend_routes(graph, scenery, start, end, extra_minutes, bonus=bonus)
     except ValueError as error:
         st.error(str(error))
         return
@@ -66,6 +84,16 @@ def show_subway():
         f"표준 역간 소요시간은 대기·지연을 제외합니다. 임시 풍경 점수는 "
         f"지상철 +{SURFACE_POINTS}점, 한강 횡단 추가 +{RIVER_BONUS}점입니다."
     )
+    if bonus:
+        mapped = []
+        for label, route in (("최단", shortest), ("풍경", alternative)):
+            if route:
+                mapped.extend(events(route.stations))
+                details = [f"{a}→{b} {t:%H:%M} (+{n})" for a,b,t,n in events(route.stations)]
+                st.write(("🌇" if preference == "노을" else "✨") + f" {label} · " + (" / ".join(details) or "시간대 보너스 없음"))
+        if mapped:
+            from rail_light import marker_map
+            st.iframe(marker_map(mapped, preference), height=330)
     fastest_column, scenic_column = st.columns(2)
     with fastest_column:
         show_route("최단경로", shortest, shortest, scenery)
