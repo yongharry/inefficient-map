@@ -1,0 +1,18 @@
+/* 비효율 지도 공통 픽셀 토큰 — Streamlit 적용 시 매핑용 */
+@import url('https://cdn.jsdelivr.net/npm/galmuri/dist/galmuri.css');
+:root {
+  --pixel-bg: #F3F0E2;
+  --pixel-panel: #FFFDF5;
+  --pixel-ink: #26382D;
+  --pixel-forest: #396C49;
+  --pixel-water: #358B9B;
+  --pixel-sunset: #D18B51;
+  --pixel-font: 'Galmuri11','NanumGothicCoding','Malgun Gothic',monospace;
+  --pixel-outline: 2px solid var(--pixel-ink);
+  --pixel-shadow: 4px 4px 0 var(--pixel-ink);
+}
+.pixel-panel { background: var(--pixel-panel);border: var(--pixel-outline);border-radius:0;box-shadow:var(--pixel-shadow); }
+.pixel-button { background:var(--pixel-forest); color:white; border:var(--pixel-outline);border-radius:0;box-shadow:var(--pixel-shadow);font-family:var(--pixel-font);}
+.pixel-button:active { transform:translate(3px,3px);box-shadow:1px 1px 0 var(--pixel-ink);}
+.pixel-input { background:#FAFBF5;border:2px solid #809284;border-radius:0; font-family:var(--pixel-font);}
+.pixel-title { color:var(--pixel-ink);font-family:'Galmuri11',var(--pixel-font);font-weight:800;letter-spacing:0;}
