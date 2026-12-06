@@ -16,14 +16,17 @@ function publishControls() {
     if (!controls) return;
     if (pending === controls.selected) pending = undefined;
     const selected = pending ?? controls.selected;
-    if (state.timelineKey !== motionKey || state.replay !== controls.replay) {
-        state.startedAt = controls.animate ? Date.now() : null;
+    if (state.timelineKey !== motionKey || state.replay !== controls.replay ||
+        state.animate !== controls.animate) {
+        // Identify a play request. Only the map can report how much was drawn.
+        state.startedAt = Date.now();
+        state.drawnMs = 0;
         state.timelineKey = motionKey;
         state.replay = controls.replay;
+        state.animate = controls.animate;
     }
-    if (!controls.animate) state.startedAt = null;
     frame.contentWindow.postMessage({type: "map-route-controls", controls: {
-        ...controls, selected, startedAt: state.startedAt
+        ...controls, selected, startedAt: state.startedAt, drawnMs: state.drawnMs
     }}, "*");
     sessionStorage.setItem(storageKey, JSON.stringify(state));
 }
@@ -63,6 +66,9 @@ window.addEventListener("message", ({source, data}) => {
     } else if (data?.type === "map-route-ready") {
         routeReady = true;
         publishControls();
+    } else if (data?.type === "map-route-progress" && data.startedAt === state.startedAt) {
+        state.drawnMs = data.drawnMs;
+        sessionStorage.setItem(storageKey, JSON.stringify(state));
     } else if (data?.type === "map-route-selection") {
         pending = data.index;
         send("streamlit:setComponentValue", {value: {

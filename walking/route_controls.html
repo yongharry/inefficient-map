@@ -123,13 +123,18 @@
         styleRoutes();
         container.dataset.railDrawing = animate ? "running" : "complete";
         const layers = routes.map(route => ({route, cursor: 0}));
-        const now = performance.now();
-        const began = now - elapsed;
+        let previousFrame, reported = elapsed;
         if (animate) for (const {route} of layers) for (const leg of route.legs) {
             [...leg.ink, leg.hit].forEach(line => line.setLatLngs([]));
         }
         function advance(now) {
-            const progress = animate ? Math.min(1, (now - began) / 3000) : 1;
+            // Start at the first painted frame. A suspended or freshly mounted
+            // iframe must not consume the entire playback while it is invisible.
+            if (previousFrame !== undefined && !document.hidden) {
+                elapsed += Math.min(100, now - previousFrame);
+            }
+            previousFrame = now;
+            const progress = animate ? Math.min(1, elapsed / 3000) : 1;
             for (const track of layers) {
                 const target = track.route.total * progress;
                 while (track.cursor < track.route.legs.length) {
@@ -148,6 +153,10 @@
                     track.cursor++;
                 }
             }
+            if (!{{this.embedded|tojson}} && (progress === 1 || elapsed - reported >= 100)) {
+                reported = elapsed;
+                parent.postMessage({type: "map-route-progress", startedAt, drawnMs: progress * 3000}, "*");
+            }
             if (progress < 1) frame = requestAnimationFrame(advance);
             else {
                 complete = true;
@@ -155,17 +164,18 @@
                 styleRoutes();
             }
         }
-        advance(now);
+        if (animate) frame = requestAnimationFrame(advance);
+        else advance(performance.now());
     }
 
     function configure(options) {
         if (options.selected !== selection || !started) select(options.selected ?? 0);
-        const enabled = options.animate && !reduce.matches;
-        const elapsed = options.startedAt ? Math.max(0, Date.now() - options.startedAt) : 3000;
+        const enabled = options.animate;
+        const elapsed = options.drawnMs ?? 0;
         if (!started || startedAt !== options.startedAt || (motion && !enabled && !complete)) {
+            startedAt = options.startedAt;
             draw(enabled && elapsed < 3000, elapsed);
         }
-        startedAt = options.startedAt;
         container.dataset.routeAnimationStarted = String(startedAt ?? "");
         container.dataset.routeReplay = String(options.replay ?? 0);
         motion = enabled;
@@ -176,8 +186,10 @@
     const toggle = tools.querySelector("input");
     toggle.checked = motion;
     tools.querySelectorAll("[data-index]").forEach((button, i) => button.onclick = () => select(i));
-    tools.querySelector("[data-replay]").onclick = () => draw(toggle.checked && !reduce.matches);
-    toggle.onchange = () => { if (!toggle.checked) draw(false); };
+    const replay = tools.querySelector("[data-replay]");
+    replay.disabled = !toggle.checked;
+    replay.onclick = () => draw(toggle.checked);
+    toggle.onchange = () => { replay.disabled = !toggle.checked; draw(toggle.checked); };
     configure({selected: 0, animate: motion, startedAt: Date.now()});
     {% else %}
     window.addEventListener("message", ({source, data}) => {
