@@ -1,0 +1,189 @@
+{% macro header(this, kwargs) %}
+<style>
+.route-tools{position:absolute;bottom:22px;left:12px;z-index:800;background:#fffdf5;border:2px solid #26382d;padding:6px;color:#26382d;font:13px Galmuri11,"Malgun Gothic",sans-serif}
+.route-tools button{background:#fffdf5;border:2px solid #26382d;font:inherit}
+.route-tools button[aria-pressed=true]{background:#396c49;color:white}
+.route-tools i{display:inline-block;width:16px;height:6px;vertical-align:middle}
+</style>
+{% endmacro %}
+{% macro html(this, kwargs) %}
+{% if this.walking or this.embedded %}
+<div class="route-tools" role="group" aria-label="경로 지도">
+{% if this.embedded %}
+{% for route in this.routes %}<button type="button" data-index="{{loop.index0}}">{{route.label}}</button>{% endfor %}
+<button type="button" data-replay>다시 보기</button>
+<label><input type="checkbox"> 애니메이션</label>
+{% endif %}
+{% if this.walking %}<span><i style="background:#396C49"></i> 공원·녹지　<i style="background:#358B9B"></i> 수변　<i style="background:#808781"></i> 일반</span>{% endif %}
+</div>
+{% endif %}
+{% endmacro %}
+{% macro script(this, kwargs) %}
+(() => {
+    const map = {{ this._parent.get_name() }};
+    const routes = [
+        {% for route in this.routes %}
+        {label: {{route.label|tojson}}, summary: {{route.summary|tojson}}, legs: [
+            {% for inks, hit, key in route.legs %}{ink: [{{inks|join(", ")}}], hit: {{hit}}, key: {{key|tojson}}},{% endfor %}
+        ], markers: [{{route.markers|join(", ")}}], details: [
+            {% for host, layer in route.details %}[{{host}}, {{layer}}],{% endfor %}
+        ], evidence: {
+            {% for key, layer in route.evidence.items() %}{{key|tojson}}: {{layer}},{% endfor %}
+        }},
+        {% endfor %}
+    ];
+    const container = map.getContainer();
+    const reduce = matchMedia("(prefers-reduced-motion: reduce)");
+    const shared = new Map();
+    const tools = document.querySelector(".route-tools");
+    let selection = 0, hovered = null, motion = !reduce.matches, frame, hoverFrame, startedAt, started = false, complete = false;
+
+    routes.forEach((route, index) => {
+        route.inkPane = map.getPane("routeInk" + index);
+        route.hitPane = map.getPane("routeHit" + index);
+        route.total = 0;
+        for (const leg of route.legs) {
+            leg.points = leg.hit.getLatLngs();
+            leg.distances = leg.points.map((point, i) => {
+                if (i) route.total += map.distance(leg.points[i - 1], point);
+                return route.total;
+            });
+            leg.weights = leg.ink.map(layer => layer.options.weight);
+            shared.set(leg.key, (shared.get(leg.key) || 0) | (1 << index));
+            const info = document.createElement("span");
+            info.textContent = route.label + " · " + route.summary;
+            leg.hit.bindTooltip(info, {sticky: true});
+            leg.hit.on("mouseover", () => {
+                if (reduceHover.matches) return;
+                cancelAnimationFrame(hoverFrame);
+                hovered = index;
+                styleRoutes();
+            });
+            leg.hit.on("mouseout", () => {
+                cancelAnimationFrame(hoverFrame);
+                hoverFrame = requestAnimationFrame(() => {
+                    hovered = null;
+                    styleRoutes();
+                });
+            });
+            leg.hit.on("click", event => {
+                if (index === selection) {
+                    const evidence = route.evidence[leg.key];
+                    if (evidence && map.hasLayer(evidence)) evidence.openPopup(event.latlng);
+                    return;
+                }
+                select(index);
+                if (!{{this.embedded|tojson}}) parent.postMessage({type: "map-route-selection", index}, "*");
+            });
+        }
+    });
+    const reduceHover = matchMedia("(hover: none)");
+
+    function styleRoutes() {
+        const focus = hovered ?? selection;
+        container.dataset.routeFocus = String(focus);
+        container.dataset.routeSelection = String(selection);
+        routes.forEach((route, index) => {
+            const active = index === focus;
+            route.inkPane.style.zIndex = active ? 452 : 451;
+            // Keep hit order tied to selection so hover cannot change its own event target.
+            route.hitPane.style.zIndex = index === selection ? 455 : 454;
+            for (const leg of route.legs) {
+                const duplicate = complete && shared.get(leg.key) === 3 && !active;
+                leg.ink.forEach((layer, i) => layer.setStyle({
+                    opacity: duplicate ? 0 : active ? 1 : 0.25,
+                    weight: active ? leg.weights[i] : Math.max(2, Math.round(leg.weights[i] * 0.65))
+                }));
+            }
+        });
+    }
+
+    function select(index) {
+        if (!routes[index]) return;
+        selection = index;
+        hovered = null;
+        routes.forEach((route, i) => {
+            route.markers.forEach(marker => {
+                if (i === index) marker.addTo(map);
+                else marker.remove();
+            });
+            route.details.forEach(([host, layer]) => {
+                if (i === index) host.addLayer(layer);
+                else host.removeLayer(layer);
+            });
+        });
+        tools?.querySelectorAll("[data-index]").forEach((button, i) =>
+            button.setAttribute("aria-pressed", String(i === selection)));
+        styleRoutes();
+    }
+
+    function draw(animate, elapsed = 0) {
+        cancelAnimationFrame(frame);
+        complete = false;
+        styleRoutes();
+        container.dataset.railDrawing = animate ? "running" : "complete";
+        const layers = routes.map(route => ({route, cursor: 0}));
+        const now = performance.now();
+        const began = now - elapsed;
+        if (animate) for (const {route} of layers) for (const leg of route.legs) {
+            [...leg.ink, leg.hit].forEach(line => line.setLatLngs([]));
+        }
+        function advance(now) {
+            const progress = animate ? Math.min(1, (now - began) / 3000) : 1;
+            for (const track of layers) {
+                const target = track.route.total * progress;
+                while (track.cursor < track.route.legs.length) {
+                    const {ink, hit, points, distances} = track.route.legs[track.cursor];
+                    const next = distances.findIndex(distance => distance > target);
+                    if (next === 0) break;
+                    let visible = points;
+                    if (next > 0) {
+                        const start = points[next - 1], end = points[next];
+                        const t = (target - distances[next - 1]) / (distances[next] - distances[next - 1]);
+                        visible = points.slice(0, next).concat([
+                            L.latLng(start.lat + (end.lat - start.lat) * t, start.lng + (end.lng - start.lng) * t)]);
+                    }
+                    [...ink, hit].forEach(line => line.setLatLngs(visible));
+                    if (next > 0) break;
+                    track.cursor++;
+                }
+            }
+            if (progress < 1) frame = requestAnimationFrame(advance);
+            else {
+                complete = true;
+                container.dataset.railDrawing = "complete";
+                styleRoutes();
+            }
+        }
+        advance(now);
+    }
+
+    function configure(options) {
+        if (options.selected !== selection || !started) select(options.selected ?? 0);
+        const enabled = options.animate && !reduce.matches;
+        const elapsed = options.startedAt ? Math.max(0, Date.now() - options.startedAt) : 3000;
+        if (!started || startedAt !== options.startedAt || (motion && !enabled && !complete)) {
+            draw(enabled && elapsed < 3000, elapsed);
+        }
+        startedAt = options.startedAt;
+        container.dataset.routeAnimationStarted = String(startedAt ?? "");
+        container.dataset.routeReplay = String(options.replay ?? 0);
+        motion = enabled;
+        started = true;
+    }
+
+    {% if this.embedded %}
+    const toggle = tools.querySelector("input");
+    toggle.checked = motion;
+    tools.querySelectorAll("[data-index]").forEach((button, i) => button.onclick = () => select(i));
+    tools.querySelector("[data-replay]").onclick = () => draw(toggle.checked && !reduce.matches);
+    toggle.onchange = () => { if (!toggle.checked) draw(false); };
+    configure({selected: 0, animate: motion, startedAt: Date.now()});
+    {% else %}
+    window.addEventListener("message", ({source, data}) => {
+        if (source === parent && data?.type === "map-route-controls") configure(data.controls);
+    });
+    parent.postMessage({type: "map-route-ready"}, "*");
+    {% endif %}
+})();
+{% endmacro %}

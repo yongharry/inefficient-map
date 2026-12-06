@@ -1,4 +1,6 @@
 """Seoul outdoor rail exposure at the estimated midpoint of each segment."""
+
+from ui.pixel_theme import style_map
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 from astral import Observer
@@ -48,4 +50,4 @@ def marker_map(events, mode):
                 tooltip=f"{a} → {b} · {middle:%H:%M} · 역 위치에 표시한 구간 상징").add_to(view)
     if bounds:
         view.fit_bounds(bounds,max_zoom=14)
-    return view.get_root().render()
+    return style_map(view).get_root().render()

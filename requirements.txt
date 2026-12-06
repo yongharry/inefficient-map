@@ -1,3 +1,4 @@
 streamlit>=1.56,<2
 astral==3.2
 folium>=0.20,<1
+networkx>=3.5,<4

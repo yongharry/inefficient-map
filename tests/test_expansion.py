@@ -9,7 +9,8 @@ class Expansion(unittest.TestCase):
     def test_transfer(self):
         path,minutes,meters,wait,transfer=rail_trip("4:상계","1:청량리")
         self.assertIn("4:동대문",path)
-        self.assertEqual((wait,transfer),(6,4))
+        self.assertEqual(wait, 6)
+        self.assertAlmostEqual(transfer * 60, 162)
         self.assertEqual(len(path),len(set(path)))
 
     def test_nowon(self):

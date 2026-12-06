@@ -1,6 +1,7 @@
 """Verify the walking UI independently of the on-disk OSM dataset."""
 
 from pathlib import Path
+import json
 import unittest
 from unittest.mock import patch
 
@@ -30,17 +31,24 @@ class TestStreamlitWalking(unittest.TestCase):
         self.app.radio("travel_mode").set_value("🚶 보행").run()
         self.assertFalse(self.app.exception)
 
+    def select_example(self):
+        self.app.selectbox("walk_departure").select("공릉역 (노원구)").run()
+        self.app.selectbox("walk_arrival").select("돌곶이역 (성북구)").run()
+        self.assertFalse(self.app.metric)
+        self.app.button("walking_search_button").click().run()
+
     def test_representative_comparison_and_map(self):
         result = Comparison(self.shortest, self.alternative, (6.1, 0.8), 5, 0.8)
         with patch("walking.web.load_network", return_value=((object(), {}), (1,))), patch(
             "walking.scenic.compare_walks", return_value=result
         ) as calculate:
             self.open_walking()
+            self.select_example()
             self.assertEqual(self.app.selectbox("walk_departure").value, "공릉역 (노원구)")
             self.assertEqual(self.app.selectbox("walk_arrival").value, "돌곶이역 (성북구)")
             self.assertEqual(calculate.call_args.args[-1], 5)
             self.assertEqual([metric.value for metric in self.app.metric][3::4], ["9.72 / 100", "15.43 / 100"])
-            self.assertIn("OpenStreetMap", self.app.get("iframe")[0].proto.srcdoc)
+            self.assertIn("OpenStreetMap", json.loads(self.app.get("component_instance")[0].proto.json_args)["html"])
             self.app.run()
             calculate.assert_called_once()
 
@@ -50,7 +58,7 @@ class TestStreamlitWalking(unittest.TestCase):
             self.assertIn("walking.scenery_data", self.app.code[0].value)
             self.assertFalse(self.app.metric)
         self.app.radio("travel_mode").set_value("🚇 지하철").run()
-        self.assertEqual(len(self.app.selectbox("departure").options), 43)
+        self.assertEqual(len(self.app.selectbox("departure").options), 51)
 
     def test_no_alternative_still_shows_shortest_map(self):
         result = Comparison(self.shortest, None, (6.1, 0.8), 0, 0.1)
@@ -58,9 +66,10 @@ class TestStreamlitWalking(unittest.TestCase):
             "walking.scenic.compare_walks", return_value=result
         ):
             self.open_walking()
+            self.select_example()
             self.assertIn("대체 경로를 찾지 못했습니다", self.app.info[0].value)
             self.assertEqual(len(self.app.metric), 4)
-            self.assertEqual(len(self.app.get("iframe")), 1)
+            self.assertEqual(len(self.app.get("component_instance")), 1)
 
     def test_resource_reuses_same_revision(self):
         from walking.web import cached_network

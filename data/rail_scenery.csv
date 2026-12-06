@@ -1,0 +1,9 @@
+a,b,ground_status,han_river_crossing,description,source
+1:용산,1:노량진,surface,true,한강철교,S1+S2
+4:이촌,4:동작,surface,true,동작대교,S1+S3
+7:자양,7:청담,surface,true,청담대교 하부,S1+S4
+7:건대입구,7:자양,surface,false,지상 전환부 포함,S1
+4:상계,4:노원,surface,false,창동~당고개 지상 구간,S1
+4:노원,4:창동,surface,false,창동~당고개 지상 구간,S1
+6:돌곶이,6:석계,tunnel,false,OSM 선로 전체 tunnel=yes,S5
+6:석계,6:태릉입구,tunnel,false,OSM 선로 전체 tunnel=yes,S5

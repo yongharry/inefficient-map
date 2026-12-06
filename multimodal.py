@@ -1,4 +1,6 @@
 """Northeast pilot corridors. Official segment times, OSM entrance approach walks."""
+
+from ui.pixel_theme import style_map
 from dataclasses import dataclass
 from itertools import product
 
@@ -8,23 +10,7 @@ from walking.route import DOLGOJI, GONGNEUNG, SEOULTECH
 from walking.scenic import compare_walks
 
 
-# Seoul Metro 240810, rows 213–215 and 226–230. Node IDs are line-specific.
-SEGMENTS = [
-    ("6:돌곶이", "6:석계", 80, 1000), ("6:석계", "6:태릉입구", 70, 800),
-    ("7:공릉", "7:태릉입구", 60, 800), ("7:태릉입구", "7:먹골", 70, 900),
-    ("7:먹골", "7:중화", 80, 900), ("7:중화", "7:상봉", 110, 1000),
-]
-# Each input row describes the link from the preceding station on its own line.
-import csv
-from pathlib import Path
-with (Path(__file__).parent / "data/rail_pilot.csv").open(encoding="utf-8") as source:
-    previous = {}
-    for row in csv.DictReader(source):
-        line = row["line"]
-        station = line + ":" + row["station"]
-        if line in previous:
-            SEGMENTS.append((previous[line], station, int(row["seconds_from_previous"]), int(row["meters_from_previous"])))
-        previous[line] = station
+from rail_network import rail_trip
 
 ENTRANCES = {
     "4:상계": (3401474873,(37.6609499,127.0735358)),
@@ -60,18 +46,6 @@ class Journey:
         return sum(w.score*w.minutes for w in self.walks) / self.minutes if self.minutes else 0
 
 
-def rail_trip(start, end):
-    rail = nx.Graph()
-    for a, b, seconds, meters in SEGMENTS:
-        rail.add_edge(a, b, seconds=seconds, meters=meters, cost=seconds)
-    for a,b in (("7:태릉입구","6:태릉입구"), ("4:노원","7:노원"), ("4:동대문","1:동대문")):
-        rail.add_edge(a,b,seconds=0,meters=0,cost=420)
-    path = nx.shortest_path(rail, start, end, weight="cost")
-    legs = [rail[a][b] for a, b in zip(path, path[1:])]
-    transfers = sum(a[0] != b[0] for a, b in zip(path, path[1:]))
-    return tuple(path), sum(e["seconds"] for e in legs)/60, sum(e["meters"] for e in legs), 3*(1+transfers), 4*transfers
-
-
 def compare(graph, annotations, origin, destination, budget):
     if origin == destination or budget < 0:
         raise ValueError("서로 다른 지점과 0 이상의 추가시간을 선택하세요.")
@@ -92,63 +66,83 @@ def compare(graph, annotations, origin, destination, budget):
         rail = rail_trip(boarding, alighting)
         for a, b in product(first, last):
             trip = Journey((a, b), *rail)
-            if trip.minutes < direct[0].minutes and not set(a.nodes).intersection(b.nodes):
+            if not set(a.nodes).intersection(b.nodes):
                 candidates.append(trip)
     best = min(candidates, key=lambda c: (c.minutes, -c.score))
     eligible = [c for c in candidates if c.minutes <= best.minutes+budget and c.score > best.score+1e-8]
     return best, max(eligible, key=lambda c: (c.score, -c.minutes), default=None)
 
 
-def show():
-    import folium
+
+def show_map_trip(canvas):
     import streamlit as st
-    from walking.web import load_network, show_preparation
-    st.caption("동북부 시범 구간 · 4호선 상계·쌍문 접근 / 7호선 노원~상봉 / 6호선 돌곶이~태릉입구")
+    from ui.rail_map import station_map
+    from ui.station_picker import render_station_picker, route_controls
+    from walking.web import load_network, pick_points, show_point_preview, show_preparation
     try:
-        (graph, annotations), _ = load_network()
-    except (OSError, ValueError, ImportError):
+        (graph,annotations), revision = load_network()
+    except (ImportError,OSError,ValueError):
         show_preparation()
+        canvas.iframe(station_map(), height=680)
         return
-    a, b, c = st.columns(3)
-    origin = a.selectbox("출발지", list(PLACES), index=1, key="mixed_origin")
-    dest = b.selectbox("목적지", list(PLACES), index=3, key="mixed_end")
-    budget = c.number_input("전체 허용 추가시간(분)", min_value=0, value=5)
+    st.caption("5개 구 안에서 두 지점을 선택하세요. 상계·쌍문·공릉·먹골·돌곶이·상봉의 확인된 출입구를 이용합니다.")
+    points = pick_points(graph, canvas, preview=False)
+    from ui.map_layout import search_requested
+    budget = st.number_input("허용 추가시간(분)",min_value=0,value=5,key="map_rail_budget")
+    if not search_requested("rail_map_search",(points,budget),bool(points)):
+        if points:
+            show_point_preview(canvas, points)
+        return
     try:
-        fastest, scenic = compare(graph, annotations, origin, dest, budget)
+        key = (revision,points,budget)
+        cached = st.session_state.get("rail_map_result")
+        if cached is None or cached[0]!=key:
+            from mixed_scenery import compare_points
+            cached = key,compare_points(graph,annotations,*points,budget,ENTRANCES)
+            st.session_state["rail_map_result"] = cached
+        fastest, scenic, offsets, incomplete = cached[1]
     except ValueError as exc:
         st.warning(str(exc))
+        show_point_preview(canvas, points)
         return
-    coords = []
-    view = folium.Map(location=PLACES[origin][0], zoom_start=14)
-    for column, route, title, color in zip(st.columns(2), (fastest, scenic), ("최단시간", "풍경 우선"), ("#2253ac", "#19834e")):
-        column.subheader(title)
-        if not route:
-            column.info("허용시간 안에서 점수가 개선된 후보가 없습니다.")
-            continue
-        column.metric("전체 예상시간", f"{route.minutes:.2f}분")
-        column.write(f"추가 {route.minutes-fastest.minutes:.2f}분 · 거리 {(route.rail_m+sum(w.distance_m for w in route.walks))/1000:.2f}km · 경관 {route.score:.2f}점")
-        column.write(" → ".join(route.stations) or "도보 전용")
-        column.caption(f"도보 {sum(w.minutes for w in route.walks):.2f}분 · 열차 {route.rail_min:.2f}분 · 대기 {route.wait}분 · 환승 이동 {route.transfer}분")
-        for walk in route.walks:
-            coords.extend(walk.coordinates)
-            if len(walk.coordinates)>1:
-                folium.PolyLine(walk.coordinates, color=color, tooltip=title).add_to(view)
-    view.fit_bounds(coords, max_zoom=17)
-    st.caption("지도에는 OSM 도보 구간을 표시합니다. 승차 대기 3분/회, 환승 이동 4분을 가정하며 역내 출입시간은 미포함입니다. 관측된 보행 경관 점수를 전체 이동시간으로 가중 평균합니다.")
-    st.iframe(view.get_root().render(), height=410)
+    for title,trip in (("최단경로",fastest),("풍경 우선 경로",scenic)):
+        with st.container(border=True):
+            st.subheader(title)
+            if trip is None:
+                st.info("허용시간 안에서 확인된 경관이 개선된 경로를 찾지 못했습니다." if incomplete else "허용시간 안에서 경관이 개선된 경로가 없습니다.")
+                if incomplete:
+                    st.caption("후보에 미조사 철도 구간이 있어 실제 풍경 우열은 평가할 수 없습니다.")
+                continue
+            st.write(f"예상 {trip.minutes:.2f}분 · 추가 {trip.minutes-fastest.minutes:.2f}분 · 확인된 노출 {trip.score:.2f}/100")
+            nearby = [sum(w.nearby_m[i] for w in trip.walks) for i in range(3)]
+            st.write(f"도보 {sum(w.distance_m for w in trip.walks):.0f}m · 공원 {nearby[0]:.0f}m / 녹지 {nearby[1]:.0f}m / 수변 {nearby[2]:.0f}m")
+            if trip.rail:
+                r = trip.rail
+                st.write(" → ".join(r.stations))
+                st.write(f"열차 {r.ride:.2f}분 · 대기 {r.wait:.2f}분 · 환승 보행 {r.transfer:.2f}분 · 미조사 {r.unknown}구간")
+                for reason in r.reasons:
+                    st.write(reason)
+            else:
+                st.write("도보 전용")
+    st.caption("확인된 노출 점수는 각 도보 구간 점수/100, 각 열차 구간 점수/10에 해당 이동시간을 곱해 합산한 뒤 전체 시간으로 나눈 백분율입니다. 미조사 구간의 노출은 집계하지 않습니다. 후보 안에서 비교합니다.")
+    st.caption(f"출발·도착 스냅 {offsets[0]:.1f}m / {offsets[1]:.1f}m와 역내 출입시간 제외")
+    def map_route(trip):
+        stations = trip.rail.stations if trip.rail else ()
+        entrances = [ENTRANCES[s][1] for s in (stations[0], stations[-1])] if stations else ()
+        walks = [walk.coordinates for walk in trip.walks]
+        summary = f"{trip.minutes:.2f}분 · 추가 {trip.minutes-fastest.minutes:.2f}분 · 경관 {trip.score:.2f}/100"
+        return stations, walks, entrances, (), summary
 
-
-def show_rail():
-    import streamlit as st
-    st.caption("일반열차 · 1호선 서울역~청량리 / 4호선 상계~동대문 / 7호선 노원~상봉 / 6호선 돌곶이~태릉입구")
-    stations = sorted({station for a,b,_,_ in SEGMENTS for station in (a,b)})
-    a = st.selectbox("출발역",stations,index=stations.index("4:상계"))
-    b = st.selectbox("도착역",stations,index=stations.index("1:청량리"))
-    if a == b:
-        st.info("서로 다른 역을 선택하세요.")
-        return
-    path, minutes, meters, wait, transfer = rail_trip(a,b)
-    st.write(" → ".join(path))
-    st.metric("예상 총시간",f"{minutes+wait+transfer:.2f}분")
-    st.write(f"표준 운행 {minutes:.2f}분 · {meters/1000:.1f}km · 대기 가정 {wait}분 · 환승 이동 가정 {transfer}분")
-    st.caption("연결 구간의 표준시간만 적용합니다. 급행·경원선 북부·시간대별 배차와 이 구간의 경관 점수는 미지원입니다.")
+    routes = [map_route(fastest)]
+    if scenic:
+        candidate = map_route(scenic)
+        if candidate[:2] != routes[0][:2]:
+            routes.append(candidate)
+    labels = ("최단경로", "풍경 우선 경로") if len(routes) == 2 else ("최단경로",)
+    controls = route_controls("mixed", labels)
+    map_key = str(hash(key))
+    cached_map = st.session_state.get("mixed_result_map")
+    if not cached_map or cached_map[0] != map_key:
+        cached_map = map_key, station_map(comparison_routes=routes)
+        st.session_state["mixed_result_map"] = cached_map
+    render_station_picker(canvas, cached_map[1], True, namespace="mixed", map_key=map_key, controls=controls)

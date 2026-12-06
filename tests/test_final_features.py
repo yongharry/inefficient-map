@@ -18,7 +18,8 @@ class FinalFeatures(unittest.TestCase):
     def test_transfer(self):
         stations, minutes, meters, wait, change = multimodal.rail_trip("7:공릉", "6:돌곶이")
         self.assertEqual(stations[1:3], ("7:태릉입구", "6:태릉입구"))
-        self.assertEqual((minutes, meters, wait, change), (3.5, 2600, 6, 4))
+        self.assertEqual((minutes, meters, wait), (3.5, 2600, 6))
+        self.assertAlmostEqual(change * 60, 38)
 
     def test_direct_train(self):
         stations, minutes, meters, wait, change = multimodal.rail_trip("7:공릉", "7:상봉")
