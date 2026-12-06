@@ -15,6 +15,21 @@ class IntegratedRail(unittest.TestCase):
         self.assertTrue(any(edge["walk"] for edge in edges))
         self.assertAlmostEqual((ride+walk+wait)*60, 180+sum(e["cost"] for e in edges))
 
+    def test_scenic_route_beyond_first_128_simple_paths(self):
+        # 잠실→서울역: 20분 안의 단순 경로 169개 중 70개가 역·호선을 다시 방문합니다.
+        # 7·4호선 한강 횡단 경로는 167번째라서 예전 128개 상한에 잘려 나갔습니다.
+        from rail_scenery import alternative, no_revisits
+        path = rail_trip("8:잠실", "1:서울역")[0]
+        base, other = alternative(path, 20)
+        self.assertIsNotNone(other)
+        route, (seconds, points, _) = other
+        self.assertEqual(base[:2], (2132, 20))
+        self.assertEqual((seconds, points), (3328, 36))
+        self.assertTrue(no_revisits(route))
+        self.assertLessEqual(seconds, base[0] + 20 * 60)
+        self.assertGreater(points, base[1])
+        self.assertIn("7:청담", route)
+
     def test_branches_and_direction(self):
         rail = network()
         for a, b in (("2:성수", "2:용답"), ("2:신도림", "2:도림천"),
