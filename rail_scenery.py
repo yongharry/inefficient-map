@@ -1,7 +1,7 @@
 """Compare evidence-backed rail scenery within the total journey time budget."""
 import csv
 from functools import lru_cache
-from itertools import groupby, islice
+from itertools import groupby
 from pathlib import Path
 import networkx as nx
 from inefficient_map_step2 import load_graph
@@ -61,11 +61,41 @@ def alternative(path,budget,temporal=None):
     best = None
     if len(path) < 2:
         return baseline, best
-    candidates = nx.shortest_simple_paths(corridor, path[0], path[-1], weight="cost")
-    for candidate in islice(candidates, 128):
+    for candidate in _candidates(corridor, path[0], path[-1], to_end, max_cost):
         seconds,points,unknown = assess(candidate,temporal)
         if seconds > limit:
-            break
-        if points>baseline[1] and no_revisits(candidate) and (best is None or points>best[1][1]):
+            continue
+        if points>baseline[1] and (best is None or (-points, seconds, candidate) < (-best[1][1], best[1][0], best[0])):
             best = (candidate,(seconds,points,unknown))
     return baseline,best
+
+
+def _candidates(corridor, start, end, to_end, max_cost):
+    """Yield every route within max_cost that passes no_revisits.
+
+    The old version took the first 128 simple paths in cost order and filtered
+    them afterwards. Paths that revisit a line or station often fill most of
+    those 128 slots, so a valid scenic route within the budget could be cut
+    off. Here the revisit rule and the time bound prune the search directly,
+    so only routes that can still qualify are explored.
+    """
+    if start not in corridor or end not in corridor:
+        return
+    line, station = start.split(":", 1)
+    stack = [(start, 0, (start,), line, station, frozenset({line}), frozenset({station}))]
+    while stack:
+        node, cost, route, line, station, lines, stations = stack.pop()
+        if node == end:
+            yield list(route)
+            continue
+        for nxt, edge in corridor[node].items():
+            spent = cost + edge["cost"]
+            if spent + to_end.get(nxt, float("inf")) > max_cost:
+                continue
+            nline, nstation = nxt.split(":", 1)
+            if nline != line and nline in lines:
+                continue
+            if nstation != station and nstation in stations:
+                continue
+            stack.append((nxt, spent, route + (nxt,), nline, nstation,
+                          lines | {nline}, stations | {nstation}))
