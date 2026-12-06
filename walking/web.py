@@ -207,7 +207,7 @@ def show_walking(canvas):
     feature_path = LOCAL / "scenery_features.geojson"
     dataset = scenery_layers(feature_path, feature_path.stat().st_mtime_ns) if feature_path.exists() and annotations else None
     choices = ("최단경로", "풍경 우선 경로") if alternative and alternative.coordinates != shortest.coordinates else ("최단경로",)
-    controls = route_controls("walking", choices)
+    controls = route_controls("walking", choices, request)
     layers = ["공원·정원","숲·녹지","하천·수역","경관 상징","경관 기여 구간"]
     visible = st.multiselect("지도 경관 레이어", layers, default=layers)
     if alternative:

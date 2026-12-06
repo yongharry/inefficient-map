@@ -140,13 +140,15 @@ def accept_station_selection(state, selection):
     return True
 
 
-def route_controls(namespace, labels):
+def route_controls(namespace, labels, request):
     key = namespace + "_route_choice"
+    request_key = namespace + "_route_choice_request"
     pending = st.session_state.pop(namespace + "_route_pending", None)
-    if pending is not None and pending < len(labels):
+    if st.session_state.get(request_key) != request:
+        st.session_state[request_key] = request
+        st.session_state[key] = labels[-1]
+    elif pending is not None and pending < len(labels):
         st.session_state[key] = labels[pending]
-    if len(labels) > 1 and namespace == "walking":
-        st.session_state.setdefault(key, labels[1])
     index = labels.index(st.radio("지도 표시 경로", labels, horizontal=True, key=key)) if len(labels) > 1 else 0
     animate = st.toggle("경로 애니메이션", value=True, key=namespace + "_motion")
     counter = namespace + "_replay_count"

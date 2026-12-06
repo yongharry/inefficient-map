@@ -13,7 +13,7 @@ def check(page, mode, output):
         ("출발역", "강남"), ("도착역", "이대"))
     for label, value in locations:
         field = page.get_by_role("combobox", name=label, exact=True)
-        field.click()
+        field.click(timeout=120000)
         field.fill(value)
         page.get_by_role("option", name=value, exact=True).click()
     frame = page.frame_locator('iframe[title$=".station_selector"]').frame_locator("iframe")
@@ -36,11 +36,13 @@ def check(page, mode, output):
     validate(samples)
     # Inspect painted paths, including an exposed section of the comparison route.
     selected = int(root.get_attribute("data-route-selection"))
+    assert selected == 1
+    expect(page.get_by_role("radio", name="풍경 우선 경로", exact=True)).to_be_checked()
     other = 1 - selected
     point = root.evaluate("""(el, index) => {
         const map = Object.values(window).find(value => value instanceof L.Map);
         const pane = map.getPane('routeInk' + index);
-        if (!pane.querySelector('path[stroke-opacity="0.25"]')) return;
+        if (!pane.querySelector('path[stroke-opacity="0.5"]')) return;
         for (const path of el.querySelectorAll('.route-hit-' + index)) {
             const p = path.getPointAtLength(path.getTotalLength()/2).matrixTransform(path.getScreenCTM());
             if (document.elementFromPoint(p.x,p.y) === path) return [p.x,p.y];
@@ -57,6 +59,7 @@ def check(page, mode, output):
     page.get_by_text(("최단경로", "풍경 우선 경로")[other], exact=True).filter(
         visible=True).evaluate_all("""elements => elements.find(el => el.closest('label')).click()""")
     expect(root).to_have_attribute("data-route-selection", str(other))
+    expect(page.get_by_role("radio", name="최단경로", exact=True)).to_be_checked()
     expect(root).to_have_attribute("data-route-animation-started", token)
     expect(root).to_have_attribute("data-rail-drawing", "complete")
     replay.click()

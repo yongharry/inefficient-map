@@ -139,7 +139,7 @@ def show_map_trip(canvas):
         if candidate[:2] != routes[0][:2]:
             routes.append(candidate)
     labels = ("최단경로", "풍경 우선 경로") if len(routes) == 2 else ("최단경로",)
-    controls = route_controls("mixed", labels)
+    controls = route_controls("mixed", labels, key)
     map_key = str(hash(key))
     cached_map = st.session_state.get("mixed_result_map")
     if not cached_map or cached_map[0] != map_key:

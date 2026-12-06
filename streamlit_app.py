@@ -100,7 +100,7 @@ def show_subway(canvas):
         stations = tuple(stations)
         alternate = tuple(alternate)
         labels = ("최단경로", "풍경 우선 경로") if alternate and alternate != stations else ("최단경로",)
-        controls = route_controls("rail", labels) if stations else None
+        controls = route_controls("rail", labels, st.session_state["rail_search"]) if stations else None
         html = picker_map(selected, stations, tuple(matches), preference,
                           alternate, tuple(alternate_matches), summaries)
         render_station_picker(canvas, html, bool(stations), map_key=str(hash(html)), controls=controls)

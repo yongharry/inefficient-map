@@ -91,7 +91,7 @@
             for (const leg of route.legs) {
                 const duplicate = complete && shared.get(leg.key) === 3 && !active;
                 leg.ink.forEach((layer, i) => layer.setStyle({
-                    opacity: duplicate ? 0 : active ? 1 : 0.25,
+                    opacity: duplicate ? 0 : active ? 1 : 0.5,
                     weight: active ? leg.weights[i] : Math.max(2, Math.round(leg.weights[i] * 0.65))
                 }));
             }
@@ -190,7 +190,7 @@
     replay.disabled = !toggle.checked;
     replay.onclick = () => draw(toggle.checked);
     toggle.onchange = () => { replay.disabled = !toggle.checked; draw(toggle.checked); };
-    configure({selected: 0, animate: motion, startedAt: Date.now()});
+    configure({selected: routes.length - 1, animate: motion, startedAt: Date.now()});
     {% else %}
     window.addEventListener("message", ({source, data}) => {
         if (source === parent && data?.type === "map-route-controls") configure(data.controls);
