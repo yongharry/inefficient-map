@@ -1,6 +1,7 @@
 """Streamlit presentation for the existing scenic walking engine."""
 
 from ui.pixel_theme import style_map
+from walking.cloud_data import dataset_directory
 
 from pathlib import Path
 
@@ -39,7 +40,7 @@ def pick_points(graph, canvas, *, preview=True):
     from streamlit_folium import st_folium
     from walking.map_layers import inside
     from walking.route import snap
-    path = LOCAL / "districts.geojson"
+    path = dataset_directory(LOCAL) / "districts.geojson"
     if not path.exists():
         show_preparation()
         return
@@ -98,14 +99,15 @@ def cached_network(directory, revisions):
 
 
 def load_network():
-    files = (LOCAL / "walking.graphml", LOCAL / "scenery_edges.json")
+    directory = dataset_directory(LOCAL, install=True)
+    files = (directory / "walking.graphml", directory / "scenery_edges.json")
     stats = [path.stat() for path in files]
     revisions = tuple((stat.st_mtime_ns, stat.st_size) for stat in stats)
-    return cached_network(LOCAL, revisions), revisions
+    return cached_network(directory, revisions), revisions
 
 
 def show_preparation():
-    st.warning("보행 데이터를 읽을 수 없습니다. 저장소 루트에서 아래 명령을 순서대로 실행해 주세요.")
+    st.warning("보행 데이터를 준비하지 못했습니다. 잠시 후 다시 확인해 주세요. 로컬 설치는 아래 명령을 사용할 수 있습니다.")
     st.code(
         "python -m pip install -r walking/requirements.txt\n"
         "python -m walking.download\n"
@@ -204,7 +206,7 @@ def show_walking(canvas):
     st.subheader("보행 경로 지도")
     from walking.result_map import result_map
     from ui.station_picker import render_station_picker, route_controls
-    feature_path = LOCAL / "scenery_features.geojson"
+    feature_path = dataset_directory(LOCAL) / "scenery_features.geojson"
     dataset = scenery_layers(feature_path, feature_path.stat().st_mtime_ns) if feature_path.exists() and annotations else None
     choices = ("최단경로", "풍경 우선 경로") if alternative and alternative.coordinates != shortest.coordinates else ("최단경로",)
     controls = route_controls("walking", choices, request)
